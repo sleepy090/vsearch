@@ -9,6 +9,8 @@ from typing import Callable
 
 from rich.console import Console, Group
 from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
 from rich.markup import escape
 from rich.text import Text
 
@@ -55,17 +57,20 @@ def _read_seq(fd: int, buf: bytes) -> str:
 
 def _read_more(fd: int, timeout: float = 0.05) -> bytes:
     out = b""
-    while True:
+    while len(out) < 2:
         ready, _, _ = _select_mod.select([fd], [], [], timeout)
         if not ready:
             return out
         try:
-            chunk = os.read(fd, 4)
+            chunk = os.read(fd, 1)
         except OSError:
             return out
         if not chunk:
             return out
         out += chunk
+        if out[:1] not in (b"[", b"O"):
+            break
+    return out
 
 
 def read_key() -> str:
@@ -81,23 +86,13 @@ def read_key() -> str:
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     try:
-        tty.setraw(fd)
+        tty.setraw(fd, termios.TCSANOW)
         buf = os.read(fd, 1)
+        return _read_seq(fd, buf) if buf else _KEY_BACK
     except (OSError, ValueError):
         return _KEY_BACK
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    if not buf:
-        return _KEY_BACK
-    return _read_seq(fd, buf)
-
-
-def _marker(selected: bool) -> str:
-    return "❯" if selected else " "
-
-
-def _row_style(selected: bool) -> str:
-    return f"on {DARK} bold" if selected else ""
 
 
 def select(
@@ -107,6 +102,7 @@ def select(
     subline: Callable[[object], str] | None = None,
     title: str = "",
     footer: str = "",
+    header_rows: int = 0,
     enter_help: str = "выбрать",
     keys: dict[str, str] | None = None,
 ) -> tuple[object | None, str]:
@@ -118,47 +114,45 @@ def select(
     index = 0
     total = len(items)
 
-    def render() -> Table:
-        from rich.table import Table
-
-        table = Table(
-            title=title,
-            box=None,
-            pad_edge=False,
-            show_header=False,
-            expand=False,
-            title_style=f"bold {LAVENDER}",
-        )
-        table.add_column("", justify="right", width=2)
-        table.add_column("", no_wrap=False)
-        for i, item in enumerate(items):
-            selected = i == index
-            main = line(item)
+    def render() -> Panel:
+        width = min(console.width, 92)
+        help_height = len(help_bar().wrap(console, max(console.width, 1)))
+        available = max(1, console.height - header_rows - help_height - 3)
+        details = subline is not None and available >= 2
+        count = available // (2 if details else 1)
+        start = min(max(0, index - count // 2), max(0, total - count))
+        table = Table.grid(expand=True, padding=(0, 1))
+        table.add_column(width=1, no_wrap=True)
+        table.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+        for i in range(start, min(total, start + count)):
+            active = i == index
+            item = items[i]
+            background = f"on {DARK}" if active else ""
             table.add_row(
-                Text(_marker(selected), style=_row_style(selected)),
-                Text(escape(main), style=_row_style(selected)),
-                style=_row_style(selected),
+                Text("❯" if active else " ", style=f"bold {CYAN}"),
+                Text(line(item).replace("\n", " "), style=f"bold {CYAN}" if active else FG),
+                style=background,
             )
-            if subline is not None:
-                sub = subline(item)
-                if sub:
-                    table.add_row(
-                        "",
-                        Text(escape(sub), style=f"dim on {DARK}" if selected else "dim"),
-                        style=f"on {DARK}" if selected else "",
-                    )
-        return table
+            if details:
+                detail = (subline(item) or "").replace("\n", " ")
+                table.add_row("", Text(detail, style=LAVENDER if active else "#96A5BB"),
+                              style=background)
+        return Panel(
+            table, width=width, border_style=BLUE, padding=(0, 1),
+            title=Text(title, style=f"bold {LAVENDER}"), title_align="left",
+            subtitle=Text(f"{index + 1} / {total}", style=CYAN), subtitle_align="right",
+        )
 
     def help_bar() -> Text:
         parts = []
         parts.append(f"[{CYAN}]↑/↓[/] навигация · [bold {YELLOW}]Enter[/] {enter_help}")
         for k, desc in keys.items():
             parts.append(f"[bold {YELLOW}]{k}[/] {desc}")
-        if not keys:
+        if "q" not in keys:
             parts.append(f"[bold {YELLOW}]q[/] назад")
         if footer:
             parts.append(f"[dim]{footer}[/dim]")
-        return Text.from_markup("  ".join(parts))
+        return Text.from_markup("  " + "  ·  ".join(parts))
 
     if not sys.stdin.isatty():
         return _select_pipe(

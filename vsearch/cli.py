@@ -770,18 +770,25 @@ def cmd_restore():
 
 
 def menu():
-    banner(console)
-    console.print("[dim]vsearch — фильмы с Rutube в терминале[/dim]\n")
     while True:
+        header_rows = banner(console)
+        if console.height >= 20 and console.width >= 32:
+            console.print("[dim]  Фильмы и сериалы  ·  Rutube[/dim]")
+            header_rows += 1
         item, action = select(
             MENU_ITEMS,
+            header_rows=header_rows,
             title="Главное меню",
+            keys={"h": "история"} if sys.stdin.isatty() else None,
             line=lambda m: m[1],
             enter_help="выбрать",
         )
         if item is None:
             console.print("[dim]пока![/dim]")
             break
+        if action == "h":
+            cmd_watchlist_history()
+            continue
         cmd = item[0]
         if cmd == "exit":
             console.print("[dim]пока![/dim]")

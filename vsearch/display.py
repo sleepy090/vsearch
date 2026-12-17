@@ -20,17 +20,14 @@ _TABLE_STYLE = {
     "pad_edge": False,
 }
 
-FALLBACK_ART = r"""
-███████╗███████╗███████╗ █████╗ ██████╗  ██████╗██╗  ██╗
-██╔════╝██╔════╝██╔════╝██╔══██╗██╔══██╗██╔════╝██║  ██║
-███████╗█████╗  ███████╗███████║██████╔╝██║     ███████║
-╚════██║██╔══╝  ╚════██║██╔══██║██╔══██╗██║     ██╔══██║
-███████║███████╗███████║██║  ██║██║  ██║╚██████╗██║  ██║
-╚══════╝╚══════╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
+FALLBACK_ART = """
+█ █ ▄▀▀ █▀▀ ▄▀▄ █▀▄ ▄▀▀ █ █
+█ █ ▀▀█ █▀▀ █▀█ █▀▄ █   █▀█
+ ▀  ▀▀  ▀▀▀ ▀ ▀ ▀ ▀  ▀▀ ▀ ▀
 """
 
 
-def banner(console):
+def banner(console) -> int:
     from rich.text import Text
 
     try:
@@ -41,11 +38,16 @@ def banner(console):
     except Exception:
         art = FALLBACK_ART
     lines = [line for line in art.rstrip("\n").splitlines() if line.strip()]
-    for line in lines:
-        console.print(
-            Text.from_markup(f"[gradient({MAUVE},{LAVENDER},{PINK})]{escape(line)}[/]"),
-            highlight=False,
-        )
+    if console.height < 18 or console.width < max(map(len, lines)) + 4:
+        lines = FALLBACK_ART.strip().splitlines()
+    if console.height < 16 or console.width < 31:
+        console.print(Text("▶ VSEARCH", style=f"bold {CYAN}", no_wrap=True))
+        return 1
+    palette = (CYAN, "#A3C6E9", LAVENDER, "#DDBBE3", PINK)
+    for i, line in enumerate(lines):
+        color = palette[i * (len(palette) - 1) // max(1, len(lines) - 1)]
+        console.print(Text("  " + line.rstrip(), style=f"bold {color}"))
+    return len(lines)
 
 
 def _truncate(value, limit):
